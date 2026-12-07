@@ -144,7 +144,9 @@
       aviso.hidden = false;
       const mensagem = aviso.querySelector('span');
       if (mensagem) mensagem.textContent = usuarioPreenchendo()
-        ? '♡ Há novidades! Termine de editar e salve antes de atualizar.'
+        ? (nuvem.online
+          ? '♡ Há novidades! Termine de editar e salve antes de atualizar.'
+          : '♡ A nuvem voltou! Copie o texto que digitou e atualize para habilitar a edição.')
         : '♡ Há novas lembranças na nuvem.';
     }
   }
@@ -168,7 +170,7 @@
       conexaoRecuperada = true;
       if (botaoReconectar) botaoReconectar.hidden = true;
       if (usuarioPreenchendo()) {
-        informar('☁ Nuvem restaurada! Salve seu texto antes de atualizar.');
+        informar('☁ Nuvem restaurada! Copie seu texto e atualize para editar.');
         apresentarNovidades();
       } else {
         informar('☁ Conexão restaurada! Atualizando as lembranças…');
