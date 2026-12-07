@@ -132,3 +132,10 @@ Se a data ou o relato não forem conhecidos, deixe `data: null` e `relato: ''`. 
 
 A migração `supabase/migrations/202611250001_surpresas_programadas.sql` acrescenta uma coluna JSONB sem excluir bilhetes, sonhos nem música. A Edge Function `album-sync` continua validando o conteúdo e os limites de escrita. As datas são interpretadas no horário local do aparelho.
 
+## Reconexão automática após pausa do Supabase (dezembro de 2026)
+
+Se o projeto Supabase estiver pausado ou iniciando quando o site abre, o app exibe a cópia publicada e mantém edições remotas desativadas. **Agora ele tenta reconectar em segundo plano a cada 30 segundos**, ao retornar à aba e ao reconectar a rede. Há também um botão `Tentar novamente` no topo.
+
+Ao receber uma resposta válida da Edge Function `album-sync`, a página é atualizada automaticamente e recupera a posição da leitura. Se houver um rascunho não salvo, o app pede confirmação para atualizar e orienta a copiar o texto primeiro; não descarta o conteúdo silenciosamente. Os avisos exibem o status HTTP quando a função responde com erro, ajudando a diagnosticar problemas persistentes.
+
+O status `ACTIVE_HEALTHY` do projeto Supabase confirma que a plataforma está ativa, **mas não garante** por si só que todas as requisições da função serão bem-sucedidas. Em erro persistente, verificar os logs da Edge Function no painel. Os dados do álbum e o modelo público sem login/código permanecem iguais.

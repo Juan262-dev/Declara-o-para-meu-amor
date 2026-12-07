@@ -14,6 +14,7 @@
   const status = document.getElementById('cloudConnectionStatus');
   const aviso = document.getElementById('cloudNewData');
   const botaoAtualizar = document.getElementById('cloudUpdateButton');
+  const botaoReconectar = document.getElementById('cloudRetryButton');
 
   let assinaturaRemota = '';
   const formulariosPendentes = new Set();
@@ -22,6 +23,8 @@
   let avisoPendente = false;
   let clienteRealtime = null;
   let canalRealtime = null;
+  let tentandoReconectar = false;
+  let conexaoRecuperada = false;
 
   function informar(mensagem, erro = false) {
     if (!status) return;
@@ -141,8 +144,44 @@
       aviso.hidden = false;
       const mensagem = aviso.querySelector('span');
       if (mensagem) mensagem.textContent = usuarioPreenchendo()
-        ? '♡ Há novidades! Termine de editar e salve antes de atualizar.'
+        ? (nuvem.online
+          ? '♡ Há novidades! Termine de editar e salve antes de atualizar.'
+          : '♡ A nuvem voltou! Copie o texto que digitou e atualize para habilitar a edição.')
         : '♡ Há novas lembranças na nuvem.';
+    }
+  }
+
+  function motivoFalha(erro) {
+    const mensagem = typeof erro?.message === 'string' ? erro.message : '';
+    const codigo = mensagem.match(/Supabase respondeu com erro (\d{3})/);
+    return codigo ? ' (HTTP ' + codigo[1] + ')' : '';
+  }
+
+  // Se o Supabase estava pausado na primeira visita, não prende o site no
+  // modo de cópia local: tenta de novo ao voltar à aba, ao ganhar rede
+  // e a cada 30 segundos. Nunca sobrescreve rascunhos ainda não salvos.
+  async function tentarReconectar() {
+    if (!nuvem.enabled || nuvem.online || tentandoReconectar || conexaoRecuperada || document.hidden) return;
+    tentandoReconectar = true;
+    if (botaoReconectar) botaoReconectar.disabled = true;
+    informar('☁ Tentando reconectar ao álbum…');
+    try {
+      await buscar();
+      conexaoRecuperada = true;
+      if (botaoReconectar) botaoReconectar.hidden = true;
+      if (usuarioPreenchendo()) {
+        informar('☁ Nuvem restaurada! Copie seu texto e atualize para editar.');
+        apresentarNovidades();
+      } else {
+        informar('☁ Conexão restaurada! Atualizando as lembranças…');
+        recarregarPreservandoPosicao();
+      }
+    } catch (erro) {
+      informar('Nuvem indisponível' + motivoFalha(erro) +
+        '. Exibindo a cópia publicada; vou tentar novamente automaticamente.', true);
+    } finally {
+      tentandoReconectar = false;
+      if (botaoReconectar) botaoReconectar.disabled = false;
     }
   }
 
@@ -222,8 +261,10 @@
         assinaturaRemota = JSON.stringify(remotos);
         nuvem.online = true;
         informar('☁ Lembranças sincronizadas. Sem login nem código.');
-      } catch (_) {
-        informar('Nuvem indisponível. Exibindo cópia publicada; edição desativada até reconectar.', true);
+      } catch (erro) {
+        informar('Nuvem indisponível' + motivoFalha(erro) +
+          '. Exibindo cópia publicada; tentando reconectar automaticamente.', true);
+        if (botaoReconectar) botaoReconectar.hidden = false;
       }
     } else {
       informar('Modo local: sem Supabase configurado. Suas edições permanecem neste aparelho.');
@@ -246,27 +287,44 @@
       }
     } catch (_) { /* Também funciona sem armazenamento local. */ }
 
-    if (nuvem.online && botaoAtualizar && aviso) {
-      botaoAtualizar.addEventListener('click', () => {
-        if (usuarioPreenchendo() && !window.confirm(
-          'Você está editando alguma coisa. Deseja atualizar mesmo assim? Alterações não salvas serão perdidas.'
-        )) return;
-        recarregarPreservandoPosicao();
-      });
-
+    if (nuvem.enabled) {
+      botaoReconectar?.addEventListener('click', () => { void tentarReconectar(); });
+      if (botaoAtualizar && aviso) {
+        botaoAtualizar.addEventListener('click', () => {
+          if (usuarioPreenchendo() && !window.confirm(
+            'Você está editando alguma coisa. Deseja atualizar mesmo assim? Alterações não salvas serão perdidas.'
+          )) return;
+          recarregarPreservandoPosicao();
+        });
+      }
       document.addEventListener('input', formularioModificado);
       document.addEventListener('change', formularioModificado);
       document.addEventListener('reset', evento => {
         if (evento.target) formularioSalvo(evento.target);
       });
-
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) void verificarNovidades();
+        if (document.hidden) return;
+        if (nuvem.online) void verificarNovidades();
+        else void tentarReconectar();
+      });
+      window.addEventListener('online', () => {
+        if (nuvem.online) void verificarNovidades();
+        else void tentarReconectar();
       });
 
-      // Plano B quando websocket/CDN falhar ou celular sair do modo de suspensão.
-      window.setInterval(() => { void verificarNovidades(); }, 60000);
-      void iniciarRealtime();
+      // Ao restaurar um projeto pausado, a página pode ter carregado enquanto
+      // o servidor ainda iniciava. Recuperar SEM exigir um recarregamento manual.
+      window.setInterval(() => {
+        if (document.hidden) return;
+        if (nuvem.online) void verificarNovidades();
+        else void tentarReconectar();
+      }, 30000);
+      if (nuvem.online) {
+        void iniciarRealtime();
+      } else {
+        if (botaoReconectar) botaoReconectar.hidden = false;
+        window.setTimeout(() => { void tentarReconectar(); }, 5000);
+      }
     }
   } catch (_) {
     informar('Não foi possível iniciar o álbum. Atualize a página e tente novamente.', true);
