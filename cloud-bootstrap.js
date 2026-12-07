@@ -151,7 +151,7 @@
 
   function motivoFalha(erro) {
     const mensagem = typeof erro?.message === 'string' ? erro.message : '';
-    const codigo = mensagem.match(/Supabase respondeu com erro (\\d{3})/);
+    const codigo = mensagem.match(/Supabase respondeu com erro (\d{3})/);
     return codigo ? ' (HTTP ' + codigo[1] + ')' : '';
   }
 
