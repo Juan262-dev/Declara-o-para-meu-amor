@@ -17,6 +17,58 @@
   const botaoBackup = get('baixarBackup');
   const inputBackup = get('restaurarBackup');
   const publicados = window.albumSurpresas || { bilhetes: [], musica: {}, sonhos: [] };
+  const novasEndpoint = window.albumCloudConfig?.projectUrl
+    ? window.albumCloudConfig.projectUrl.replace(/\\/+$/, '') + '/functions/v1/album-sync' : '';
+
+  async function buscarNovasExperiencias() {
+    if (!nuvem?.enabled || !novasEndpoint) return { eventos: [], cinema: [] };
+    const resposta = await fetch(novasEndpoint, { cache: 'no-store' });
+    if (!resposta.ok) throw new Error('Não foi possível incluir o Calendário e o Cinema no backup.');
+    const dados = await resposta.json();
+    return { eventos: dados.eventos || [], cinema: dados.cinema || [] };
+  }
+
+  function validarNovasExperiencias(data) {
+    const novas = data?.novasExperiencias || { eventos: [], cinema: [] };
+    if (!Array.isArray(novas.eventos) || novas.eventos.length > 300 ||
+        !Array.isArray(novas.cinema) || novas.cinema.length > 100) {
+      throw new Error('O backup contém dados inválidos do Calendário ou do Cinema.');
+    }
+    const idsEventos = new Set();
+    const eventos = novas.eventos.map(item => {
+      if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 70 ||
+          idsEventos.has(item.id) || typeof item.titulo !== 'string' || !item.titulo.trim() ||
+          item.titulo.length > 100 || !dataValida(item.data) || !item.data ||
+          typeof item.descricao !== 'string' || item.descricao.length > 600 ||
+          !['aniversario','passeio','conquista','especial'].includes(item.categoria)) {
+        throw new Error('O backup contém um acontecimento inválido.');
+      }
+      idsEventos.add(item.id);
+      return { id:item.id, titulo:item.titulo.trim(), data:item.data,
+        descricao:item.descricao.trim(), categoria:item.categoria };
+    });
+    const idsCinema = new Set();
+    const cinema = novas.cinema.map(item => {
+      if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 70 ||
+          idsCinema.has(item.id) || typeof item.titulo !== 'string' || !item.titulo.trim() ||
+          item.titulo.length > 100 || typeof item.descricao !== 'string' || item.descricao.length > 500 ||
+          !['link','upload'].includes(item.tipo) || typeof item.url !== 'string' ||
+          !experiencias.linkSeguro(item.url)) {
+        throw new Error('O backup contém um item inválido do Cinema.');
+      }
+      idsCinema.add(item.id);
+      return { id:item.id, titulo:item.titulo.trim(), descricao:item.descricao.trim(),
+        tipo:item.tipo, url:item.url };
+    });
+    return { eventos, cinema };
+  }
+
+  async function enviarNovaExperiencia(acao, dados) {
+    const resposta = await fetch(novasEndpoint, { method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({acao,dados}), cache:'no-store' });
+    const retorno = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(retorno.erro || 'Não foi possível restaurar o Calendário e o Cinema.');
+  }
 
   const texto = (valor, limite) => typeof valor === 'string' ? valor.trim().slice(0, limite) : '';
 
@@ -156,16 +208,20 @@
     botaoSurpresas.disabled = !confirmacao.checked;
   });
 
-  botaoBackup.addEventListener('click', () => {
-    const dados = {
-      tipo: 'nossa-historia-infinita-backup',
-      versao: 1,
-      exportadoEm: new Date().toISOString(),
-      memorias: detalhesMemorias(),
-      experiencias: experiencias.ler()
-    };
-    baixarArquivo('backup-nossa-historia-infinita.json', JSON.stringify(dados, null, 2), 'application/json;charset=utf-8');
-    mostrarStatus('Backup baixado. Ele contém lembranças pessoais: guarde em um lugar seguro e não envie a desconhecidos.');
+  botaoBackup.addEventListener('click', async () => {
+    try {
+      const novasExperiencias = await buscarNovasExperiencias();
+      const dados = {
+        tipo: 'nossa-historia-infinita-backup',
+        versao: 2,
+        exportadoEm: new Date().toISOString(),
+        memorias: detalhesMemorias(),
+        experiencias: experiencias.ler(),
+        novasExperiencias
+      };
+      baixarArquivo('backup-nossa-historia-infinita.json', JSON.stringify(dados, null, 2), 'application/json;charset=utf-8');
+      mostrarStatus('Backup baixado com lembranças, sonhos, Calendário e Cinema. Guarde-o em local seguro.');
+    } catch (erro) { mostrarStatus(erro.message || 'Não foi possível criar o backup.', true); }
   });
 
   botaoMemorias.addEventListener('click', () => {
@@ -216,11 +272,12 @@
     }
     try {
       const dados = JSON.parse(await arquivo.text());
-      if (dados?.tipo !== 'nossa-historia-infinita-backup' || dados?.versao !== 1) {
+      if (dados?.tipo !== 'nossa-historia-infinita-backup' || ![1, 2].includes(dados?.versao)) {
         throw new Error('Selecione um backup JSON exportado por este aplicativo.');
       }
       const memorias = validarMemorias(dados.memorias);
       const extras = validarExtras(dados.experiencias);
+      const novasExperiencias = validarNovasExperiencias(dados);
       if (!window.confirm('Restaurar este backup? As edições locais deste aparelho serão substituídas. Nenhum arquivo do GitHub será alterado.')) {
         inputBackup.value = '';
         return;
@@ -232,6 +289,11 @@
         mostrarStatus('Restaurando backup na nuvem. Não feche esta página…');
         for (const memoria of memorias) await nuvem.saveMemory(memoria);
         await nuvem.saveExtras(extras);
+        for (const evento of novasExperiencias.eventos) await enviarNovaExperiencia('salvar-evento', evento);
+        for (const item of novasExperiencias.cinema) {
+          // Arquivos enviados permanecem no bucket; ao restaurar, o link público é preservado.
+          await enviarNovaExperiencia('salvar-cinema-link', { ...item, url:item.url });
+        }
         mostrarStatus('Backup sincronizado na nuvem. Atualizando o álbum…');
         window.location.reload();
         return;
