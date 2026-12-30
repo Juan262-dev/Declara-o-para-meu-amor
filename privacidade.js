@@ -29,7 +29,8 @@
   }
 
   function validarNovasExperiencias(data) {
-    const novas = data?.novasExperiencias || { eventos: [], cinema: [] };
+    if (!data?.novasExperiencias) return null; // backups v1 preservam o Calendário e o Cinema atuais.
+    const novas = data.novasExperiencias;
     if (!Array.isArray(novas.eventos) || novas.eventos.length > 300 ||
         !Array.isArray(novas.cinema) || novas.cinema.length > 100) {
       throw new Error('O backup contém dados inválidos do Calendário ou do Cinema.');
@@ -289,10 +290,22 @@
         mostrarStatus('Restaurando backup na nuvem. Não feche esta página…');
         for (const memoria of memorias) await nuvem.saveMemory(memoria);
         await nuvem.saveExtras(extras);
-        for (const evento of novasExperiencias.eventos) await enviarNovaExperiencia('salvar-evento', evento);
-        for (const item of novasExperiencias.cinema) {
-          // Arquivos enviados permanecem no bucket; ao restaurar, o link público é preservado.
-          await enviarNovaExperiencia('salvar-cinema-link', { ...item, url:item.url });
+        if (novasExperiencias) {
+          const atuais = await buscarNovasExperiencias();
+          const idsEventos = new Set(novasExperiencias.eventos.map(item => item.id));
+          const idsCinema = new Set(novasExperiencias.cinema.map(item => item.id));
+          for (const item of atuais.eventos) {
+            if (!idsEventos.has(item.id)) await enviarNovaExperiencia('excluir-evento', { id:item.id });
+          }
+          for (const item of atuais.cinema) {
+            if (!idsCinema.has(item.id)) await enviarNovaExperiencia('excluir-cinema', { id:item.id });
+          }
+          for (const evento of novasExperiencias.eventos) await enviarNovaExperiencia('salvar-evento', evento);
+          for (const item of novasExperiencias.cinema) {
+            // Uploads já existentes mantêm o arquivo e sua referência pública.
+            const existente = atuais.cinema.find(atual => atual.id === item.id && atual.tipo === 'upload' && atual.url === item.url);
+            if (!existente) await enviarNovaExperiencia('salvar-cinema-link', { ...item, url:item.url });
+          }
         }
         mostrarStatus('Backup sincronizado na nuvem. Atualizando o álbum…');
         window.location.reload();
