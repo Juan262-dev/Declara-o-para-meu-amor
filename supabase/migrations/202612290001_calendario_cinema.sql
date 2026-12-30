@@ -26,3 +26,29 @@ grant all on public.amor_cinema to service_role;
 insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
 values ('amor-cinema-publico','amor-cinema-publico',true,26214400,array['video/mp4','video/webm'])
 on conflict (id) do nothing;
+
+
+-- Atualiza o sinal de versão já utilizado pelo app para sincronização entre aparelhos.
+create or replace function public.amor_notificar_novas_experiencias()
+returns trigger
+language plpgsql
+as $$
+begin
+  update public.amor_sinal
+  set versao = versao + 1, atualizado_em = now()
+  where id = 1;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+revoke all on function public.amor_notificar_novas_experiencias() from public, anon, authenticated;
+
+drop trigger if exists amor_eventos_sinal on public.amor_eventos;
+create trigger amor_eventos_sinal
+after insert or update or delete on public.amor_eventos
+for each row execute function public.amor_notificar_novas_experiencias();
+
+drop trigger if exists amor_cinema_sinal on public.amor_cinema;
+create trigger amor_cinema_sinal
+after insert or update or delete on public.amor_cinema
+for each row execute function public.amor_notificar_novas_experiencias();
