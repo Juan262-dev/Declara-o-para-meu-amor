@@ -277,6 +277,7 @@
     await script('editor.js?v=celular-1');
     await script('experiencias.js?v=surpresas-1');
     await script('privacidade.js?v=surpresas-1');
+    await script('novas-experiencias.js?v=calendario-cinema-1');
 
     // Restaura a posição após atualização automática de uma página não editada.
     try {

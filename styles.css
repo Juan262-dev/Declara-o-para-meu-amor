@@ -1409,3 +1409,31 @@ a { color: inherit; }
   .surpresa-revelada { animation: none; }
   .temas-opcoes button { transition: none; }
 }
+
+
+/* Calendário do Amor e Nosso Cinema — componentes independentes. */
+.new-feature-card { max-width: 1000px; margin: 0 auto; padding: clamp(18px,3vw,30px); border:1px solid var(--border); border-radius:24px; background:var(--paper); box-shadow:var(--shadow); }
+.calendar-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.calendar-toolbar h3 { color:var(--wine); font:500 1.5rem var(--display); text-transform:capitalize; margin:0; }
+.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+.calendar-weekday { text-align:center; color:var(--muted); font-size:.76rem; font-weight:700; padding:7px 0; }
+.calendar-day { min-width:0; min-height:46px; border:1px solid var(--border); border-radius:10px; background:var(--paper-dark); color:var(--ink); font-weight:700; }
+.calendar-day.has-event { background:var(--pink-mist); border:2px solid var(--rose); color:var(--wine); }
+.calendar-empty { min-height:46px; }
+.calendar-events { display:grid; gap:10px; margin:14px 0 24px; }
+.calendar-event { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:13px; border:1px solid var(--border); border-radius:13px; background:var(--paper-dark); }
+.calendar-event > div { flex:1 1 220px; min-width:0; }
+.calendar-event p { margin:3px 0; color:var(--muted); font-size:.82rem; overflow-wrap:anywhere; }
+.calendar-form { max-width:650px; }
+.calendar-form input,.calendar-form select,.calendar-form textarea,.new-feature-card input,.new-feature-card select,.new-feature-card textarea { width:100%; padding:11px 13px; border:1px solid var(--border); border-radius:11px; background:var(--paper); color:var(--ink); font:inherit; }
+.new-feature-card .extra-form { display:grid; gap:9px; }
+.new-feature-card .extra-form label { font-size:.82rem; font-weight:700; color:var(--wine); }
+.cinema-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:15px; margin-top:20px; }
+.cinema-item { min-width:0; display:grid; align-content:start; gap:10px; padding:16px; border:1px solid var(--border); border-radius:17px; background:var(--paper-dark); }
+.cinema-item h3 { margin:0; color:var(--wine); font:500 1.3rem var(--display); }
+.cinema-item p { margin:0; color:var(--muted); font-size:.83rem; }
+.cinema-item video { width:100%; max-height:360px; border-radius:12px; background:#17131a; }
+.cinema-item a { color:var(--rose-dark); font-weight:700; overflow-wrap:anywhere; }
+.public-media-warning { padding:13px 15px; border-left:4px solid #b6836a; border-radius:9px; background:var(--paper-dark); color:var(--ink); font-size:.84rem; }
+:root[data-tema="escuro"] .new-feature-card,:root[data-tema="escuro"] .calendar-event,:root[data-tema="escuro"] .cinema-item { background:var(--paper-dark); border-color:var(--border); }
+@media(max-width:500px){ .calendar-toolbar { justify-content:center; } .calendar-toolbar h3 { flex-basis:100%; text-align:center; order:-1; } .calendar-day { min-height:39px; font-size:.83rem; } .calendar-grid { gap:3px; } }
