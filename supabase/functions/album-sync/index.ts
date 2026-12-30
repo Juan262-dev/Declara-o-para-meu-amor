@@ -193,7 +193,7 @@ Deno.serve(async (req: Request) => {
         supabase.from("amor_memorias")
           .select("foto_indice,src,legenda,data,relato").order("foto_indice", { ascending: true }),
         supabase.from("amor_extras").select("bilhetes,musica,sonhos,surpresas").eq("id", 1).maybeSingle(),
-        supabase.from("amor_eventos").select("id,titulo,data,descricao,categoria").order("data"),
+        supabase.from("amor_eventos").select("id,titulo,data,descricao,categoria,repeticao").order("data"),
         supabase.from("amor_cinema").select("id,titulo,descricao,tipo,url").order("atualizado_em", { ascending: false }),
       ]);
       if (memorias.error || extras.error || eventos.error || cinema.error) throw new Error("Leitura indisponível.");
@@ -332,14 +332,15 @@ Deno.serve(async (req: Request) => {
         typeof d.titulo !== "string" || !d.titulo.trim() || d.titulo.length > 100 ||
         !dataValida(d.data) || typeof d.data !== "string" ||
         typeof d.descricao !== "string" || d.descricao.length > 600 ||
-        typeof d.categoria !== "string" || !categorias.includes(d.categoria)) {
+        typeof d.categoria !== "string" || !categorias.includes(d.categoria) ||
+        !["nenhuma","mensal","anual"].includes(String(d.repeticao ?? "nenhuma"))) {
         return json({ erro: "Preencha os dados do acontecimento corretamente." }, 400, cors);
       }
       const { data: pode, error: limite } = await supabase.rpc("amor_reservar_edicao", { p_tipo: "escrita" });
       if (limite || !pode) return json({ erro: "Limite de edições atingido. Tente mais tarde." }, limite ? 503 : 429, cors);
       const saved = await supabase.from("amor_eventos").upsert({
         id:d.id, titulo:d.titulo.trim(), data:d.data, descricao:d.descricao.trim(),
-        categoria:d.categoria, atualizado_em:new Date().toISOString()
+        categoria:d.categoria, repeticao:d.repeticao ?? "nenhuma", atualizado_em:new Date().toISOString()
       }, {onConflict:"id"});
       if (saved.error) throw new Error("Não foi possível salvar o acontecimento.");
       return json({ok:true},200,cors);
