@@ -18,7 +18,7 @@
   const inputBackup = get('restaurarBackup');
   const publicados = window.albumSurpresas || { bilhetes: [], musica: {}, sonhos: [] };
   const novasEndpoint = window.albumCloudConfig?.projectUrl
-    ? window.albumCloudConfig.projectUrl.replace(/\\/+$/, '') + '/functions/v1/album-sync' : '';
+    ? window.albumCloudConfig.projectUrl.replace(/\/+$/, '') + '/functions/v1/album-sync' : '';
 
   async function buscarNovasExperiencias() {
     if (!nuvem?.enabled || !novasEndpoint) return { eventos: [], cinema: [] };
