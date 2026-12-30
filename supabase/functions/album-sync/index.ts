@@ -14,6 +14,8 @@ type Extra = {
 };
 
 const BUCKET = "amor-fotos-publicas";
+const CINEMA_BUCKET = "amor-cinema-publico";
+const VIDEO_MIME: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
 const MIME: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
 };
@@ -175,18 +177,21 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (req.method === "GET") {
-      const [memorias, extras] = await Promise.all([
+      const [memorias, extras, eventos, cinema] = await Promise.all([
         supabase.from("amor_memorias")
           .select("foto_indice,src,legenda,data,relato").order("foto_indice", { ascending: true }),
         supabase.from("amor_extras").select("bilhetes,musica,sonhos,surpresas").eq("id", 1).maybeSingle(),
+        supabase.from("amor_eventos").select("id,titulo,data,descricao,categoria").order("data"),
+        supabase.from("amor_cinema").select("id,titulo,descricao,tipo,url").order("atualizado_em", { ascending: false }),
       ]);
-      if (memorias.error || extras.error) throw new Error("Leitura indisponível.");
+      if (memorias.error || extras.error || eventos.error || cinema.error) throw new Error("Leitura indisponível.");
       return json({
         memorias: (memorias.data || []).map(row => ({
           fotoIndice: row.foto_indice, src: row.src, legenda: row.legenda,
           data: row.data, relato: row.relato,
         })),
         extras: extras.data || { bilhetes: [], musica: { titulo: "", url: "" }, sonhos: [], surpresas: [] },
+        eventos: eventos.data || [], cinema: cinema.data || [],
       }, 200, cors);
     }
 
@@ -202,12 +207,12 @@ Deno.serve(async (req: Request) => {
     if (tipo.includes("multipart/form-data")) {
       const dados = await req.formData();
       acao = String(dados.get("acao") || "");
-      const memoria = dados.get("memoria");
+      const memoria = dados.get("memoria") ?? dados.get("dados");
       if (typeof memoria !== "string" || memoria.length > 6500) {
-        return json({ erro: "Memória inválida." }, 400, cors);
+        return json({ erro: "Dados inválidos." }, 400, cors);
       }
       corpo = JSON.parse(memoria);
-      const arquivo = dados.get("foto");
+      const arquivo = dados.get("foto") ?? dados.get("video");
       imagem = arquivo instanceof File ? arquivo : null;
     } else if (tipo.includes("application/json")) {
       if (Number(req.headers.get("content-length") || 0) > 30000) {
@@ -305,6 +310,84 @@ Deno.serve(async (req: Request) => {
       if (gravado.error) throw new Error("Não foi possível salvar as surpresas.");
       return json({ ok: true }, 200, cors);
     }
+
+    if (acao === "salvar-evento") {
+      const d = corpo as Record<string, unknown>;
+      const categorias = ["aniversario","passeio","conquista","especial"];
+      if (!d || typeof d.id !== "string" || !d.id.trim() || d.id.length > 70 ||
+        typeof d.titulo !== "string" || !d.titulo.trim() || d.titulo.length > 100 ||
+        !dataValida(d.data) || typeof d.data !== "string" ||
+        typeof d.descricao !== "string" || d.descricao.length > 600 ||
+        typeof d.categoria !== "string" || !categorias.includes(d.categoria)) {
+        return json({ erro: "Preencha os dados do acontecimento corretamente." }, 400, cors);
+      }
+      const { data: pode, error: limite } = await supabase.rpc("amor_reservar_edicao", { p_tipo: "escrita" });
+      if (limite || !pode) return json({ erro: "Limite de edições atingido. Tente mais tarde." }, limite ? 503 : 429, cors);
+      const saved = await supabase.from("amor_eventos").upsert({
+        id:d.id, titulo:d.titulo.trim(), data:d.data, descricao:d.descricao.trim(),
+        categoria:d.categoria, atualizado_em:new Date().toISOString()
+      }, {onConflict:"id"});
+      if (saved.error) throw new Error("Não foi possível salvar o acontecimento.");
+      return json({ok:true},200,cors);
+    }
+
+    if (acao === "excluir-evento") {
+      const d = corpo as Record<string, unknown>;
+      if (!d || typeof d.id !== "string" || d.id.length > 70) return json({erro:"Acontecimento inválido."},400,cors);
+      const { data: pode, error: limite } = await supabase.rpc("amor_reservar_edicao", { p_tipo: "escrita" });
+      if (limite || !pode) return json({ erro: "Limite de edições atingido. Tente mais tarde." }, limite ? 503 : 429, cors);
+      const removed = await supabase.from("amor_eventos").delete().eq("id",d.id);
+      if (removed.error) throw new Error("Não foi possível excluir o acontecimento.");
+      return json({ok:true},200,cors);
+    }
+
+    if (acao === "salvar-cinema-link" || acao === "upload-cinema-video") {
+      const d = corpo as Record<string, unknown>;
+      if (!d || typeof d.id !== "string" || !d.id.trim() || d.id.length > 70 ||
+        typeof d.titulo !== "string" || !d.titulo.trim() || d.titulo.length > 100 ||
+        typeof d.descricao !== "string" || d.descricao.length > 500) {
+        return json({erro:"Dados do vídeo inválidos."},400,cors);
+      }
+      const { data: pode, error: limite } = await supabase.rpc("amor_reservar_edicao", { p_tipo: "escrita" });
+      if (limite || !pode) return json({ erro: "Limite de edições atingido. Tente mais tarde." }, limite ? 503 : 429, cors);
+      let videoUrl = "";
+      let tipoItem: "link" | "upload" = "link";
+      if (acao === "salvar-cinema-link") {
+        if (typeof d.url !== "string" || !urlHttps(d.url)) return json({erro:"Informe um link HTTPS válido."},400,cors);
+        videoUrl = d.url;
+      } else {
+        if (!imagem || !VIDEO_MIME[imagem.type] || imagem.size < 128 || imagem.size > 25 * 1024 * 1024) {
+          return json({erro:"Escolha um MP4 ou WebM de até 25 MB."},400,cors);
+        }
+        const bytes = new Uint8Array(await imagem.arrayBuffer());
+        const header = new TextDecoder().decode(bytes.subarray(0, 4));
+        const webm = bytes.length > 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+        const mp4 = header.length === 4 && new TextDecoder().decode(bytes.subarray(4,8)) === "ftyp";
+        if (!(webm || mp4)) return json({erro:"O arquivo não corresponde ao formato informado."},400,cors);
+        const path = crypto.randomUUID()+"."+VIDEO_MIME[imagem.type];
+        const upload = await supabase.storage.from(CINEMA_BUCKET).upload(path,bytes,{contentType:imagem.type,upsert:false,cacheControl:"3600"});
+        if (upload.error) throw new Error("Não foi possível enviar o vídeo.");
+        videoUrl = supabase.storage.from(CINEMA_BUCKET).getPublicUrl(path).data.publicUrl;
+        tipoItem = "upload";
+      }
+      const saved = await supabase.from("amor_cinema").upsert({
+        id:d.id,titulo:d.titulo.trim(),descricao:d.descricao.trim(),tipo:tipoItem,url:videoUrl,
+        atualizado_em:new Date().toISOString()
+      },{onConflict:"id"});
+      if (saved.error) throw new Error("Não foi possível salvar o vídeo.");
+      return json({ok:true,tipo:tipoItem,url:videoUrl},200,cors);
+    }
+
+    if (acao === "excluir-cinema") {
+      const d = corpo as Record<string, unknown>;
+      if (!d || typeof d.id !== "string" || d.id.length > 70) return json({erro:"Item inválido."},400,cors);
+      const { data: pode, error: limite } = await supabase.rpc("amor_reservar_edicao", { p_tipo: "escrita" });
+      if (limite || !pode) return json({ erro: "Limite de edições atingido. Tente mais tarde." }, limite ? 503 : 429, cors);
+      const removed = await supabase.from("amor_cinema").delete().eq("id",d.id);
+      if (removed.error) throw new Error("Não foi possível excluir o item.");
+      return json({ok:true},200,cors);
+    }
+
     return json({ erro: "Operação desconhecida." }, 400, cors);
   } catch (_erro) {
     return json({ erro: "Não foi possível concluir o pedido. Tente novamente." }, 500, cors);
