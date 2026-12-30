@@ -43,6 +43,8 @@
   [['nenhuma','Não repetir'],['mensal','Todo mês'],['anual','Todo ano']].forEach(([v,l])=>recurrence.append($('option',{value:v},l)));
   [['especial','Especial'],['aniversario','Aniversário'],['passeio','Passeio'],['conquista','Conquista']].forEach(([v,l])=>category.append($('option',{value:v},l)));
   category.addEventListener('change',()=>{ if(category.value==='especial') recurrence.value='mensal'; else if(category.value==='aniversario') recurrence.value='anual'; else recurrence.value='nenhuma'; });
+  // Aplica também a sugestão inicial, sem depender de o usuário trocar a categoria.
+  recurrence.value = category.value === 'especial' ? 'mensal' : category.value === 'aniversario' ? 'anual' : 'nenhuma';
   const save = $('button',{type:'submit',className:'button button-primary button-small'},'Salvar acontecimento ♡');
   const status = $('p',{className:'extra-status','aria-live':'polite'});
   const cancelEdit = $('button',{type:'button',className:'button button-outline button-small'},'Cancelar edição');
