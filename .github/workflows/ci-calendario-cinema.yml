@@ -1,0 +1,73 @@
+name: Testes — Calendário do Amor e Nosso Cinema
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "novas-experiencias.js"
+      - "cloud-bootstrap.js"
+      - "supabase/functions/album-sync/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/ci-calendario-cinema.yml"
+  push:
+    branches: [feat/calendario-cinema]
+    paths:
+      - "novas-experiencias.js"
+      - "cloud-bootstrap.js"
+      - "supabase/functions/album-sync/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/ci-calendario-cinema.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendario-cinema-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javascript:
+    name: Verificar sintaxe JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verificar módulo novo
+        run: node --check novas-experiencias.js
+      - name: Verificar inicializador
+        run: node --check cloud-bootstrap.js
+
+  edge-function:
+    name: Verificar Edge Function TypeScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Preparar Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verificar tipos e imports
+        run: deno check supabase/functions/album-sync/index.ts
+
+  migration-review:
+    name: Verificações básicas da migração SQL
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Verificar arquivo e operações esperadas
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="supabase/migrations/202612290001_calendario_cinema.sql"
+          test -s "$file"
+          grep -Eiq 'create table if not exists public\.amor_eventos' "$file"
+          grep -Eiq 'create table if not exists public\.amor_cinema' "$file"
+          grep -Eiq 'enable row level security' "$file"
+          grep -Eiq 'amor-cinema-publico' "$file"
+          echo "Migração encontrada e verificações estruturais aprovadas."
