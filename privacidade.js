@@ -41,12 +41,13 @@
           idsEventos.has(item.id) || typeof item.titulo !== 'string' || !item.titulo.trim() ||
           item.titulo.length > 100 || !dataValida(item.data) || !item.data ||
           typeof item.descricao !== 'string' || item.descricao.length > 600 ||
+          !['nenhuma','mensal','anual'].includes(item.repeticao || 'nenhuma') ||
           !['aniversario','passeio','conquista','especial'].includes(item.categoria)) {
         throw new Error('O backup contém um acontecimento inválido.');
       }
       idsEventos.add(item.id);
       return { id:item.id, titulo:item.titulo.trim(), data:item.data,
-        descricao:item.descricao.trim(), categoria:item.categoria };
+        descricao:item.descricao.trim(), categoria:item.categoria, repeticao:item.repeticao || 'nenhuma' };
     });
     const idsCinema = new Set();
     const cinema = novas.cinema.map(item => {
