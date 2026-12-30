@@ -42,6 +42,8 @@ jobs:
         run: node --check novas-experiencias.js
       - name: Verificar inicializador
         run: node --check cloud-bootstrap.js
+      - name: Verificar backup e restauração
+        run: node --check privacidade.js
 
   edge-function:
     name: Verificar Edge Function TypeScript
