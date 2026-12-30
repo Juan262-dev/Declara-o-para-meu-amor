@@ -52,3 +52,6 @@ drop trigger if exists amor_cinema_sinal on public.amor_cinema;
 create trigger amor_cinema_sinal
 after insert or update or delete on public.amor_cinema
 for each row execute function public.amor_notificar_novas_experiencias();
+
+-- Fixa o search_path da função de trigger para eliminar resolução ambígua.
+alter function public.amor_notificar_novas_experiencias() set search_path = public, pg_temp;
