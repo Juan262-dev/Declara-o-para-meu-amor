@@ -205,6 +205,8 @@ Deno.serve(async (req: Request) => {
     let imagem: File | null = null;
 
     if (tipo.includes("multipart/form-data")) {
+      const tamanhoPedido = Number(req.headers.get("content-length") || 0);
+      if (tamanhoPedido > 26 * 1024 * 1024) return json({ erro: "Arquivo maior que o limite permitido." }, 413, cors);
       const dados = await req.formData();
       acao = String(dados.get("acao") || "");
       const memoria = dados.get("memoria") ?? dados.get("dados");
@@ -356,6 +358,11 @@ Deno.serve(async (req: Request) => {
         if (typeof d.url !== "string" || !urlHttps(d.url)) return json({erro:"Informe um link HTTPS válido."},400,cors);
         videoUrl = d.url;
       } else {
+        for (const limiteVideo of ["foto_hora", "foto_dia"]) {
+          const { data: podeEnviar, error: erroVideo } = await supabase.rpc("amor_reservar_edicao", { p_tipo: limiteVideo });
+          if (erroVideo) throw new Error("Controle de uploads indisponível.");
+          if (!podeEnviar) return json({ erro: "Limite de envio de vídeos atingido. Tente novamente mais tarde." }, 429, cors);
+        }
         if (!imagem || !VIDEO_MIME[imagem.type] || imagem.size < 128 || imagem.size > 25 * 1024 * 1024) {
           return json({erro:"Escolha um MP4 ou WebM de até 25 MB."},400,cors);
         }
