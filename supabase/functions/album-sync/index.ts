@@ -124,6 +124,18 @@ function normalizarExtras(dados: unknown): Extra | null {
   };
 }
 
+function caminhoCinema(valor: string, projetoUrl: string): string | null {
+  try {
+    const arquivo = new URL(valor);
+    const projeto = new URL(projetoUrl);
+    const prefixo = `/storage/v1/object/public/${CINEMA_BUCKET}/`;
+    if (arquivo.origin !== projeto.origin || !arquivo.pathname.startsWith(prefixo)) return null;
+    const caminho = decodeURIComponent(arquivo.pathname.slice(prefixo.length));
+    if (!caminho || caminho.includes("..") || caminho.startsWith("/")) return null;
+    return caminho;
+  } catch { return null; }
+}
+
 function assinaturaCorreta(bytes: Uint8Array, mime: string) {
   if (mime === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (mime === "image/png") return bytes.length >= 8
@@ -370,7 +382,8 @@ Deno.serve(async (req: Request) => {
         const header = new TextDecoder().decode(bytes.subarray(0, 4));
         const webm = bytes.length > 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
         const mp4 = header.length === 4 && new TextDecoder().decode(bytes.subarray(4,8)) === "ftyp";
-        if (!(webm || mp4)) return json({erro:"O arquivo não corresponde ao formato informado."},400,cors);
+        const formatoCorreto = imagem.type === "video/webm" ? webm : imagem.type === "video/mp4" ? mp4 : false;
+        if (!formatoCorreto) return json({erro:"O arquivo não corresponde ao formato informado."},400,cors);
         const path = crypto.randomUUID()+"."+VIDEO_MIME[imagem.type];
         const upload = await supabase.storage.from(CINEMA_BUCKET).upload(path,bytes,{contentType:imagem.type,upsert:false,cacheControl:"3600"});
         if (upload.error) throw new Error("Não foi possível enviar o vídeo.");
@@ -381,17 +394,40 @@ Deno.serve(async (req: Request) => {
         id:d.id,titulo:d.titulo.trim(),descricao:d.descricao.trim(),tipo:tipoItem,url:videoUrl,
         atualizado_em:new Date().toISOString()
       },{onConflict:"id"});
-      if (saved.error) throw new Error("Não foi possível salvar o vídeo.");
+      if (saved.error) {
+        if (tipoItem === "upload") {
+          const path = caminhoCinema(videoUrl, url);
+          if (path) await supabase.storage.from(CINEMA_BUCKET).remove([path]);
+        }
+        throw new Error("Não foi possível salvar o vídeo.");
+      }
       return json({ok:true,tipo:tipoItem,url:videoUrl},200,cors);
     }
 
     if (acao === "excluir-cinema") {
       const d = corpo as Record<string, unknown>;
-      if (!d || typeof d.id !== "string" || d.id.length > 70) return json({erro:"Item inválido."},400,cors);
+      if (!d || typeof d.id !== "string" || !d.id.trim() || d.id.length > 70) {
+        return json({erro:"Item inválido."},400,cors);
+      }
       const { data: pode, error: limite } = await supabase.rpc("amor_reservar_edicao", { p_tipo: "escrita" });
       if (limite || !pode) return json({ erro: "Limite de edições atingido. Tente mais tarde." }, limite ? 503 : 429, cors);
+      const { data: item, error: erroItem } = await supabase.from("amor_cinema")
+        .select("id,titulo,descricao,tipo,url").eq("id",d.id).maybeSingle();
+      if (erroItem) throw new Error("Não foi possível consultar o item.");
+      if (!item) return json({ok:true},200,cors);
       const removed = await supabase.from("amor_cinema").delete().eq("id",d.id);
       if (removed.error) throw new Error("Não foi possível excluir o item.");
+      if (item.tipo === "upload") {
+        const path = caminhoCinema(item.url, url);
+        if (path) {
+          const storage = await supabase.storage.from(CINEMA_BUCKET).remove([path]);
+          if (storage.error) {
+            const restaurado = await supabase.from("amor_cinema").upsert(item,{onConflict:"id"});
+            if (restaurado.error) throw new Error("O item foi removido, mas não foi possível limpar o arquivo. É necessária uma verificação administrativa.");
+            throw new Error("Não foi possível remover o arquivo; o item foi restaurado.");
+          }
+        }
+      }
       return json({ok:true},200,cors);
     }
 
