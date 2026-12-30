@@ -39,13 +39,15 @@
   const date = $('input',{type:'date',required:''});
   const description = $('textarea',{rows:'2',maxlength:'600',placeholder:'Detalhes (opcional)'});
   const category = $('select',{});
+  const recurrence = $('select',{});
+  [['nenhuma','Não repetir'],['mensal','Todo mês'],['anual','Todo ano']].forEach(([v,l])=>recurrence.append($('option',{value:v},l)));
   [['especial','Especial'],['aniversario','Aniversário'],['passeio','Passeio'],['conquista','Conquista']].forEach(([v,l])=>category.append($('option',{value:v},l)));
   const save = $('button',{type:'submit',className:'button button-primary button-small'},'Salvar acontecimento ♡');
   const status = $('p',{className:'extra-status','aria-live':'polite'});
   const cancelEdit = $('button',{type:'button',className:'button button-outline button-small'},'Cancelar edição');
   cancelEdit.hidden = true;
   cancelEdit.addEventListener('click',()=>{editing='';form.reset();save.textContent='Salvar acontecimento ♡';cancelEdit.hidden=true;});
-  form.append($('label',{},'Título'),title,$('label',{},'Data'),date,$('label',{},'Categoria'),category,$('label',{},'Descrição'),description,save,cancelEdit);
+  form.append($('label',{},'Título'),title,$('label',{},'Data'),date,$('label',{},'Categoria'),category,$('label',{},'Repetição'),recurrence,$('label',{},'Descrição'),description,save,cancelEdit);
   calendarCard.append(calHead,grid,$('h3',{},'Próximos acontecimentos'),eventList,$('h3',{},'Cadastrar acontecimento'),form,status);
   cal.append(calendarCard);
 
@@ -77,6 +79,9 @@
     return out;
   };
   const fmt = d => new Date(d+'T12:00:00').toLocaleDateString('pt-BR');
+  const dataOcorrencia = (e, ano, mes) => { const dia=Number(e.data.slice(8,10)); const ultimo=new Date(ano,mes+1,0).getDate(); return ano+'-'+String(mes+1).padStart(2,'0')+'-'+String(Math.min(dia,ultimo)).padStart(2,'0'); };
+  const ocorrenciasNoMes = e => { const base=new Date(e.data+'T12:00:00'); if(e.repeticao==='mensal') return dataOcorrencia(e,month.getFullYear(),month.getMonth()).slice(0,7)===month.getFullYear()+'-'+String(month.getMonth()+1).padStart(2,'0') ? [{...e,data:dataOcorrencia(e,month.getFullYear(),month.getMonth()),id:e.id,ocorrencia:true}] : []; if(e.repeticao==='anual' && base.getMonth()===month.getMonth() && base.getFullYear()<=month.getFullYear()) return [{...e,data:dataOcorrencia(e,month.getFullYear(),month.getMonth()),id:e.id,ocorrencia:true}]; if(e.repeticao==='nenhuma' && base.getFullYear()===month.getFullYear() && base.getMonth()===month.getMonth()) return [e]; return []; };
+  const eventosMes = () => events.flatMap(ocorrenciasNoMes);
   const renderCalendar = () => {
     monthLabel.textContent=month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
     grid.querySelectorAll('.calendar-day').forEach(e=>e.remove());
@@ -84,8 +89,8 @@
     for(let i=0;i<first;i++) grid.append($('span',{className:'calendar-day calendar-empty'}));
     for(let d=1;d<=count;d++){
       const key=month.getFullYear()+'-'+String(month.getMonth()+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-      const b=$('button',{type:'button',className:'calendar-day'+(events.some(e=>e.data===key)?' has-event':'')},String(d));
-      b.addEventListener('click',()=>{date.value=key; const found=events.filter(e=>e.data===key); eventList.replaceChildren(); found.forEach(renderEvent);});
+      const b=$('button',{type:'button',className:'calendar-day'+(eventosMes().some(e=>e.data===key)?' has-event':'')},String(d));
+      b.addEventListener('click',()=>{date.value=key; const found=eventosMes().filter(e=>e.data===key); eventList.replaceChildren(); found.forEach(renderEvent);});
       grid.append(b);
     }
   };
@@ -94,14 +99,14 @@
     const info=$('div'); info.append($('strong',{},e.titulo),$('p',{},fmt(e.data)+' · '+e.categoria),$('p',{},e.descricao||''));
     const edit=$('button',{type:'button',className:'button button-outline button-small'},'Editar');
     const del=$('button',{type:'button',className:'button button-outline button-small'},'Excluir');
-    edit.addEventListener('click',()=>{editing=e.id;title.value=e.titulo;date.value=e.data;description.value=e.descricao;category.value=e.categoria;save.textContent='Atualizar acontecimento';cancelEdit.hidden=false;form.scrollIntoView({behavior:'smooth',block:'center'});});
+    edit.addEventListener('click',()=>{editing=e.id;title.value=e.titulo;date.value=events.find(x=>x.id===e.id)?.data||e.data;description.value=e.descricao;category.value=e.categoria;recurrence.value=e.repeticao||'nenhuma';save.textContent='Atualizar acontecimento';cancelEdit.hidden=false;form.scrollIntoView({behavior:'smooth',block:'center'});});
     del.addEventListener('click',async()=>{if(!confirm('Excluir este acontecimento?'))return;try{await call('excluir-evento',{id:e.id});events=events.filter(x=>x.id!==e.id);render();}catch(err){status.textContent=err.message;}});
     row.append(info,edit,del);eventList.append(row);
   };
-  const render = () => {renderCalendar();eventList.replaceChildren();const agora=new Date();const hoje=agora.getFullYear()+'-'+String(agora.getMonth()+1).padStart(2,'0')+'-'+String(agora.getDate()).padStart(2,'0');events.filter(e=>e.data>=hoje).slice().sort((a,b)=>a.data.localeCompare(b.data)).forEach(renderEvent);};
+  const render = () => {renderCalendar();eventList.replaceChildren();const agora=new Date();const hoje=agora.getFullYear()+'-'+String(agora.getMonth()+1).padStart(2,'0')+'-'+String(agora.getDate()).padStart(2,'0');events.flatMap(e=>{const base=new Date(e.data+'T12:00:00');const fim=new Date(agora.getFullYear(),agora.getMonth()+12,1);const inicio=new Date(agora.getFullYear(),agora.getMonth(),1);const arr=[];for(let y=inicio.getFullYear();y<=fim.getFullYear();y++)for(let m=(y===inicio.getFullYear()?inicio.getMonth():0);m<=(y===fim.getFullYear()?fim.getMonth():11);m++){const d=e.repeticao==='mensal'?dataOcorrencia(e,y,m):e.repeticao==='anual'&&m===base.getMonth()&&y>=base.getFullYear()?dataOcorrencia(e,y,m):e.repeticao==='nenhuma'&&y===base.getFullYear()&&m===base.getMonth()?e.data:null;if(d&&d>=hoje)arr.push({...e,data:d});}return arr;}).sort((a,b)=>a.data.localeCompare(b.data)).forEach(renderEvent);};
   prev.addEventListener('click',()=>{month.setMonth(month.getMonth()-1);renderCalendar();});
   next.addEventListener('click',()=>{month.setMonth(month.getMonth()+1);renderCalendar();});
-  form.addEventListener('submit',async e=>{e.preventDefault();try{const item={id:editing||id(),titulo:title.value.trim(),data:date.value,descricao:description.value.trim(),categoria:category.value};await call('salvar-evento',item);const at=events.findIndex(x=>x.id===item.id);if(at<0)events.push(item);else events[at]=item;editing='';form.reset();save.textContent='Salvar acontecimento ♡';cancelEdit.hidden=true;status.textContent='Acontecimento salvo.';render();}catch(err){status.textContent=err.message;}});
+  form.addEventListener('submit',async e=>{e.preventDefault();try{const item={id:editing||id(),titulo:title.value.trim(),data:date.value,descricao:description.value.trim(),categoria:category.value,repeticao:recurrence.value};await call('salvar-evento',item);const at=events.findIndex(x=>x.id===item.id);if(at<0)events.push(item);else events[at]=item;editing='';form.reset();save.textContent='Salvar acontecimento ♡';cancelEdit.hidden=true;status.textContent='Acontecimento salvo.';render();}catch(err){status.textContent=err.message;}});
   const renderCinema=()=>{cinemaList.replaceChildren();items.forEach(item=>{const card=$('article',{className:'cinema-item'});card.append($('h3',{},item.titulo),$('p',{},item.descricao||''));if(item.tipo==='upload'){const v=$('video',{controls:'',preload:'metadata'});v.src=item.url;v.setAttribute('playsinline','');card.append(v);}else{const a=$('a',{href:item.url,target:'_blank',rel:'noopener noreferrer'},'Abrir vídeo ↗');card.append(a);}const del=$('button',{type:'button',className:'button button-outline button-small'},'Excluir');del.addEventListener('click',async()=>{if(!confirm('Excluir este item do cinema?'))return;try{await call('excluir-cinema',{id:item.id});items=items.filter(x=>x.id!==item.id);renderCinema();}catch(err){cinemaStatus.textContent=err.message;}});card.append(del);cinemaList.append(card);});};
   cinemaForm.addEventListener('submit',async e=>{e.preventDefault();try{const file=videoFile.files?.[0]||null;if(!videoUrl.value.trim()&&!file)throw new Error('Informe um link ou escolha um vídeo.');if(file&&videoUrl.value.trim())throw new Error('Escolha enviar um vídeo ou cadastrar um link por vez.');if(file&&(file.size>25*1024*1024||!['video/mp4','video/webm'].includes(file.type)))throw new Error('Use MP4 ou WebM de até 25 MB.');const item={id:id(),titulo:videoTitle.value.trim(),descricao:videoDesc.value.trim(),url:videoUrl.value.trim()};const saved=await call(file?'upload-cinema-video':'salvar-cinema-link',item,file);items.push({...item,url:saved.url||item.url,tipo:file?'upload':'link'});cinemaForm.reset();cinemaStatus.textContent='Item adicionado ao cinema.';renderCinema();}catch(err){cinemaStatus.textContent=err.message;}});
   try{const r=await fetch(endpoint,{cache:'no-store'});if(!r.ok)throw new Error('Serviço temporariamente indisponível.');const data=await r.json();events=data.eventos||[];items=data.cinema||[];render();renderCinema();}catch(err){status.textContent=err.message;cinemaStatus.textContent=err.message;}
