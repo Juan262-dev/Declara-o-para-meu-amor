@@ -266,8 +266,8 @@
       inputBackup.value = '';
       return;
     }
-    if (arquivo.size > 200000) {
-      mostrarStatus('O arquivo é grande demais para um backup deste álbum (máximo 200 KB).', true);
+    if (arquivo.size > 600000) {
+      mostrarStatus('O arquivo é grande demais para um backup deste álbum (máximo 600 KB).', true);
       inputBackup.value = '';
       return;
     }
